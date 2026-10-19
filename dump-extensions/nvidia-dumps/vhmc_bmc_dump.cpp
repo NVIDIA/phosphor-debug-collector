@@ -113,11 +113,12 @@ std::optional<sdbusplus::message::object_path> Manager::createVhmcOemDump(
     phosphor::dump::DumpCreateParams& params, const std::string& originatorId,
     originatorTypes originatorType)
 {
-    std::string diagnosticType = lookupCreateParam(params, "DiagnosticType");
+    std::string diagnosticType = bmcOemDiagnosticType(params);
     if (diagnosticType.empty())
     {
         return std::nullopt;
     }
+    checkBmcOemDumpParamKeys(params);
 
     if (!isTypeAllowed(diagnosticType))
     {

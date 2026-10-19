@@ -50,6 +50,20 @@ std::string lookupCreateParam(const phosphor::dump::DumpCreateParams& params,
  *  parsed from BMC_DUMP_OEM_DIAGNOSTIC_ALLOWABLE_TYPE.
  */
 const std::vector<std::string>& bmcOemAllowableValues();
+
+/** @brief The DiagnosticType of a BMC (Manager) dump request.
+ *  @return Empty when the request has no DiagnosticType parameter, which
+ *          makes it a standard BMC dump rather than an OEM one.
+ *  @throw InvalidArgument when DiagnosticType is present but empty.
+ */
+std::string bmcOemDiagnosticType(const DumpCreateParams& params);
+
+/** @brief Check that a BMC (Manager) OEM dump request has only the create
+ *  parameters it uses: DiagnosticType, Duration, SamplingRate and the
+ *  originator ones.
+ *  @throw InvalidArgument naming the first other parameter.
+ */
+void checkBmcOemDumpParamKeys(const DumpCreateParams& params);
 #endif
 
 using AllowableValuesIface = sdbusplus::server::object::object<

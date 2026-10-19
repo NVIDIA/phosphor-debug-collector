@@ -17,6 +17,12 @@
 
 #include "oem_dump_utils.hpp"
 
+#include "xyz/openbmc_project/Common/error.hpp"
+#include "xyz/openbmc_project/Dump/Create/common.hpp"
+
+#include <phosphor-logging/elog-errors.hpp>
+#include <phosphor-logging/elog.hpp>
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -259,6 +265,55 @@ const std::vector<std::string>& bmcOemAllowableValues()
     static const std::vector<std::string> values =
         splitString(BMC_DUMP_OEM_DIAGNOSTIC_ALLOWABLE_TYPE, ',');
     return values;
+}
+
+std::string bmcOemDiagnosticType(const DumpCreateParams& params)
+{
+    if (!params.contains("DiagnosticType"))
+    {
+        return {};
+    }
+    std::string diagnosticType = lookupCreateParam(params, "DiagnosticType");
+    if (diagnosticType.empty())
+    {
+        // An OEM request that names no type; never a standard dump, which
+        // would also act on any DumpType or FilePath in the same request.
+        lg2::error("BMC dump DiagnosticType is present but empty");
+        phosphor::logging::elog<
+            sdbusplus::xyz::openbmc_project::Common::Error::InvalidArgument>(
+            xyz::openbmc_project::Common::InvalidArgument::ARGUMENT_NAME(
+                "OEMDiagnosticDataType"),
+            xyz::openbmc_project::Common::InvalidArgument::ARGUMENT_VALUE(
+                "DiagnosticType="));
+    }
+    return diagnosticType;
+}
+
+void checkBmcOemDumpParamKeys(const DumpCreateParams& params)
+{
+    using Create = sdbusplus::common::xyz::openbmc_project::dump::Create;
+    const std::string originatorId = Create::convertCreateParametersToString(
+        Create::CreateParameters::OriginatorId);
+    const std::string originatorType = Create::convertCreateParametersToString(
+        Create::CreateParameters::OriginatorType);
+    for (const auto& param : params)
+    {
+        const std::string& key = param.first;
+        if (key == "DiagnosticType" || key == "Duration" ||
+            key == "SamplingRate" || key == originatorId ||
+            key == originatorType)
+        {
+            continue;
+        }
+        lg2::error("Unexpected parameter in a BMC OEM dump request: {KEY}",
+                   "KEY", key);
+        phosphor::logging::elog<
+            sdbusplus::xyz::openbmc_project::Common::Error::InvalidArgument>(
+            xyz::openbmc_project::Common::InvalidArgument::ARGUMENT_NAME(
+                "OEMDiagnosticDataType"),
+            xyz::openbmc_project::Common::InvalidArgument::ARGUMENT_VALUE(
+                key.c_str()));
+    }
 }
 
 void OEMTypeAllowableValuesIf::populateManagerOEMDataTypeAllowableValues(
