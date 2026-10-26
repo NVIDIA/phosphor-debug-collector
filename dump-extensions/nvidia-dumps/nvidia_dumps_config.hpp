@@ -34,6 +34,8 @@ constexpr auto SMA_DUMP_BIN_PATH =
     "/usr/libexec/phosphor-debug-collector/nv-collector-sma";
 constexpr auto CPLD_DUMP_BIN_PATH =
     "/usr/libexec/phosphor-debug-collector/nv-collector-cpld";
+// nv-collector-cpu-diag runs the CPU tool built for this platform (CPU_DIAG_BIN
+// from config.h), so the dump manager does not need to know which CPU it is.
 constexpr auto CPU_DIAGNOSTIC_DUMP_BIN_PATH =
     "/usr/libexec/phosphor-debug-collector/nv-collector-cpu-diag";
 // nsmDump() invokes nsm-dump-tool directly with -o <mode>; it produces the

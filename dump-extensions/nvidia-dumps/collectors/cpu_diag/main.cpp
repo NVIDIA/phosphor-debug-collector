@@ -15,9 +15,13 @@
  * limitations under the License.
  */
 
-// nv-collector-cpu-diag - receives --device-type <CPU_0|CPU_1> and wraps
-// cpu-diagnostic-dump (or dreport as a fallback when the native tool is
-// absent).
+// nv-collector-cpu-diag - runs the CPU diagnostic tool built for this platform
+// (CPU_DIAG_BIN from config.h). dreport is used only when the build configured
+// no tool (CPU_DIAG_BIN empty); a configured but missing tool is a fault.
+// An optional --device-type <CPU_0|CPU_1> is forwarded as -d only when given;
+// each CPU tool checks its own arguments.
+
+#include "config.h"
 
 #include "collectors/common/collector_helpers.hpp"
 #include "collectors/common/collector_main.hpp"
@@ -32,7 +36,6 @@
 
 namespace
 {
-constexpr auto CPU_DIAG_BIN = "/usr/bin/cpu-diagnostic-dump";
 constexpr auto CPU_DIAG_TEMP = "/tmp/cpu_diagnostic_dump";
 constexpr auto DREPORT_BIN = "/usr/bin/dreport";
 } // namespace
@@ -60,29 +63,48 @@ int main(int argc, char** argv)
     {
         deviceType = it->second;
     }
-    if (deviceType.empty())
-    {
-        lg2::error("nv-collector-cpu-diag: missing --device-type");
-        return EXIT_FAILURE;
-    }
 
     // The wrapped tools produce the obmcdump archive themselves, so this
     // collector does not stage/tar.
-    std::error_code ec;
-    bool haveCpuDiagBin = std::filesystem::exists(CPU_DIAG_BIN, ec);
+    // CPU_DIAG_BIN is "" when no tool was built. Kept as a C string: clang-tidy
+    // rewrites an empty-string initializer of std::string / std::string_view,
+    // which is what a build without a tool would otherwise look like.
+    const char* const cpuDiagBin = CPU_DIAG_BIN;
+    const bool haveCpuDiagBin = cpuDiagBin[0] != '\0';
+    if (haveCpuDiagBin)
+    {
+        // The build decided which tool must exist; a missing one is a
+        // packaging fault, not a reason to fall back to a system dump.
+        std::error_code ec;
+        if (!std::filesystem::exists(cpuDiagBin, ec))
+        {
+            lg2::error(
+                "nv-collector-cpu-diag: configured CPU diag tool {BIN} not found on image",
+                "BIN", cpuDiagBin);
+            return EXIT_FAILURE;
+        }
+    }
 
     // Single-quote args: deviceType is a (Redfish-validated) user-facing value.
+    // -d / DeviceType is passed only when one was given.
     std::string cmd;
     if (haveCpuDiagBin)
     {
-        cmd = std::format("{} -p '{}' -i '{}' -t {} -d '{}'", CPU_DIAG_BIN,
-                          cli.outDir, cli.entryId, CPU_DIAG_TEMP, deviceType);
+        cmd = std::format("{} -p '{}' -i '{}' -t {}", cpuDiagBin, cli.outDir,
+                          cli.entryId, CPU_DIAG_TEMP);
+        if (!deviceType.empty())
+        {
+            cmd += std::format(" -d '{}'", deviceType);
+        }
     }
     else
     {
-        cmd = std::format("{} -d '{}' -i '{}' -q -v -t system -a "
-                          "DeviceType='{}'",
-                          DREPORT_BIN, cli.outDir, cli.entryId, deviceType);
+        cmd = std::format("{} -d '{}' -i '{}' -q -v -t system", DREPORT_BIN,
+                          cli.outDir, cli.entryId);
+        if (!deviceType.empty())
+        {
+            cmd += std::format(" -a DeviceType='{}'", deviceType);
+        }
     }
     int rc = runExternal(cmd);
 

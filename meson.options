@@ -64,6 +64,13 @@ option(
 )
 
 option(
+    'grace-cpu-diagnostic-dump',
+    type: 'feature',
+    value: 'disabled',
+    description: 'Tool for collecting the CPUDiagnosticsData report on Grace/BlueField (DPU console, ERoT log, BIOS post codes, CPER); mutually exclusive with the other CPU diagnostic tools',
+)
+
+option(
     'pcore-dump',
     type: 'feature',
     value: 'disabled',

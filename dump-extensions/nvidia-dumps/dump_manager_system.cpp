@@ -617,14 +617,19 @@ uint32_t cpldRegDump(const std::string& dumpId, const std::string& dumpPath)
         "System dump: Error occurred during CPLD register dump execution");
 }
 
-uint32_t cpuDiagnosticDump(const std::string& dumpId,
-                           const std::string& dumpPath,
-                           const std::string& tempPath,
-                           const std::string& deviceType)
+static uint32_t cpuDiagnosticDump(
+    const std::string& dumpId, const std::string& dumpPath,
+    const std::string& tempPath, const std::string& deviceType)
 {
+    std::vector<std::pair<std::string, std::string>> options{{"-t", tempPath}};
+    // The collector decides whether a device is required: Grace needs none,
+    // and executeDumpCommand would pass a bare "-d" for an empty value.
+    if (!deviceType.empty())
+    {
+        options.emplace_back("-d", deviceType);
+    }
     return executeDumpCommand(
-        CPU_DIAGNOSTIC_DUMP_BIN_PATH, dumpId, dumpPath,
-        {{"-t", tempPath}, {"-d", deviceType}},
+        CPU_DIAGNOSTIC_DUMP_BIN_PATH, dumpId, dumpPath, options,
         "System dump: Error occurred during CPU diagnostic dump execution");
 }
 
@@ -902,18 +907,8 @@ uint32_t Manager::captureDump(phosphor::dump::DumpCreateParams params,
                 lpuHealthDump(id, dumpPath);
                 break;
             case DiagnosticType::CPUDiagnosticDump:
-                if (deviceType.empty())
-                {
-                    log<level::ERR>(
-                        "System dump: missing DeviceType parameter for CPUDiagnosticsData");
-                    elog<InternalFailure>();
-                }
-                else
-                {
-                    cpuDiagnosticDump(id, dumpPath,
-                                      CPU_DIAGNOSTIC_DUMP_TEMP_PATH,
-                                      deviceType);
-                }
+                cpuDiagnosticDump(id, dumpPath, CPU_DIAGNOSTIC_DUMP_TEMP_PATH,
+                                  deviceType);
                 break;
 #ifdef PCORE_DUMP
             case DiagnosticType::PCoreDump:

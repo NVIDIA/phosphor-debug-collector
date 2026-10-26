@@ -377,6 +377,33 @@ conf_data.set(
     get_option('pcore-dump').enabled(),
     description: 'PCoreDump diagnostic type for raw per-PCore CPU dumps',
 )
+# PCoreDump runs /usr/bin/cpu-diagnostic-dump in PCore mode; without it the
+# binary would not be installed.
+if get_option('pcore-dump').enabled() and not get_option(
+    'cpu-diagnostic-dump',
+).enabled()
+    error('pcore-dump requires cpu-diagnostic-dump')
+endif
+# CPU diagnostic tools: feature option -> source folder (= installed binary).
+# Adding a CPU = a new folder, a feature option, and one line here.
+cpu_diag_tools = {
+    'cpu-diagnostic-dump': 'cpu-diagnostic-dump',
+    'grace-cpu-diagnostic-dump': 'grace-cpu-diagnostic-dump',
+}
+cpu_diag_bin = ''
+foreach opt, tool : cpu_diag_tools
+    if get_option(opt).enabled()
+        if cpu_diag_bin != ''
+            error('Only one CPU diagnostic tool can be enabled at a time')
+        endif
+        cpu_diag_bin = get_option('prefix') / get_option('bindir') / tool
+    endif
+endforeach
+conf_data.set_quoted(
+    'CPU_DIAG_BIN',
+    cpu_diag_bin,
+    description: 'Installed path of the enabled CPU diagnostic tool, or empty',
+)
 conf_data.set(
     'PCORE_DUMP_COLLECTION_TIMEOUT',
     get_option('PCORE_DUMP_COLLECTION_TIMEOUT'),
@@ -629,9 +656,11 @@ if get_option('nsm-dump-tool').allowed() or get_option('tests').allowed()
     subdir('nsm-dump-tool')
 endif
 
-if get_option('cpu-diagnostic-dump').allowed()
-    subdir('cpu-diagnostic-dump')
-endif
+foreach opt, tool : cpu_diag_tools
+    if get_option(opt).enabled()
+        subdir(tool)
+    endif
+endforeach
 
 unit_subs = configuration_data()
 unit_subs.set('bindir', join_paths(get_option('prefix'), get_option('bindir')))

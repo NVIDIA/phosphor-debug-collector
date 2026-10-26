@@ -488,8 +488,35 @@ void OEMTypeAllowableValuesIf::rebuildAllowableValues()
                         (ovr != t.deviceTypeByKind.end())
                             ? ovr->second
                             : t.deviceType.value_or("");
-                    allow.insert(std::format("DiagnosticType={};DeviceType={}",
-                                             info.diagnosticType, deviceType));
+                    // Only CPUDiag may be advertised without a DeviceType: the
+                    // CPU tool decides whether it needs one (Grace does not,
+                    // Vera rejects a missing one). Other per-device kinds
+                    // always need it, so skip them rather than advertise a
+                    // value that is guaranteed to fail.
+                    if (deviceType.empty())
+                    {
+                        if (kind == "CPUDiag")
+                        {
+                            allow.insert(std::format("DiagnosticType={}",
+                                                     info.diagnosticType));
+                        }
+                        else
+                        {
+                            // Surface the platform-config gap in the journal
+                            // instead of a silently missing Redfish value.
+                            lg2::warning(
+                                "Dump record {NAME} (EID {EID}) supports "
+                                "{KIND} but has no DeviceType; not advertised",
+                                "NAME", t.redfishDeviceName, "EID",
+                                static_cast<unsigned>(eid), "KIND", kind);
+                        }
+                    }
+                    else
+                    {
+                        allow.insert(
+                            std::format("DiagnosticType={};DeviceType={}",
+                                        info.diagnosticType, deviceType));
+                    }
                 }
                 else
                 {
