@@ -92,15 +92,15 @@ void CreateDumpDbus::waitForDumpCreation(const std::string& entryPath)
         "xyz.openbmc_project.Common.Progress.OperationStatus.Completed";
 
     int fails = 0;
-    unsigned time_p = 0;
+    // wall-clock bound equal to the dump manager's own 3600 s entry limit
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::minutes(60);
 
     while (true)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-        // if dump collector will not change status after 30 minutes throws
-        // exception
-        if (time_p > 1000 * 60 * 30)
+        if (std::chrono::steady_clock::now() > deadline)
         {
             throw CreateDumpDbusException("Dump creation timed out.");
         }
@@ -138,8 +138,6 @@ void CreateDumpDbus::waitForDumpCreation(const std::string& entryPath)
                 throw CreateDumpDbusException("Failed to get progress.");
             }
         }
-
-        time_p += 50;
     }
 }
 
