@@ -1,0 +1,13 @@
+#!/bin/bash
+#
+# config: 2 30
+# @brief: vHMC shared-memory sensor bridge file
+#
+
+. $DREPORT_INCLUDE/functions
+
+shm_file="/tmp/Sensors.shm"
+
+add_copy_file "$shm_file" "vHMC sensor shared memory"
+
+add_copy_file "/usr/share/vhmc-shm/vhmc-shm-config.json" "vhmc-shm config"
