@@ -80,8 +80,7 @@ struct EffecterTarget
  *  @return The terminus and its EID, or nullopt when the device is not
  *          configured.
  */
-std::optional<TerminusTarget> terminusForDevice(const std::string& configPath,
-                                                const std::string& deviceType);
+std::optional<TerminusTarget> terminusForDevice(const std::string& deviceType);
 
 /** @brief Resolve a CPU device type to its PCore dump effecter object.
  *

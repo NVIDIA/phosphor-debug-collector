@@ -69,8 +69,6 @@ namespace pcore = phosphor::dump::pcore;
 
 // Event staging directory base path
 constexpr auto EVENT_STAGING_BASE = "/var/lib/pldm_events";
-constexpr auto PLDM_STATIC_CONFIG_PATH =
-    "/usr/share/pldm/pldm_static_configuration.json";
 constexpr int EXIT_CODE_TAR_WARNING = 1;
 
 // Event file names (written by pldmd for OEM event classes)
@@ -450,141 +448,106 @@ class TerminusLock
 };
 #endif // PCORE_DUMP
 
-bool loadDeviceToTerminusMap(const std::string& configPath,
-                             std::unordered_map<std::string, PldmTarget>& map)
+bool loadDeviceToTerminusMap(std::unordered_map<std::string, PldmTarget>& map)
 {
+    constexpr auto nvDeviceInterface =
+        "xyz.openbmc_project.Configuration.NvDevice";
+    constexpr auto inventoryRoot = "/xyz/openbmc_project/inventory";
+
     std::set<std::pair<std::string, int>> seenTargets;
-    std::ifstream configFile(configPath);
-    if (!configFile.is_open())
+
+    try
+    {
+        sdbusplus::bus_t bus = sdbusplus::bus::new_default();
+        auto method = bus.new_method_call(MAPPER_SERVICE, MAPPER_PATH,
+                                          MAPPER_INTERFACE, "GetSubTree");
+        method.append(inventoryRoot);
+        method.append(0);
+        method.append(std::vector<std::string>{nvDeviceInterface});
+
+        auto reply = bus.call(method);
+        std::map<std::string, std::map<std::string, std::vector<std::string>>>
+            subtree;
+        reply.read(subtree);
+
+        for (const auto& [path, services] : subtree)
+        {
+            for (const auto& [service, interfaces] : services)
+            {
+                auto readProp = [&](const char* prop, auto& out) -> bool {
+                    try
+                    {
+                        auto get =
+                            bus.new_method_call(service.c_str(), path.c_str(),
+                                                PROPERTIES_INTERFACE, "Get");
+                        get.append(nvDeviceInterface, prop);
+                        auto res = bus.call(get);
+                        std::variant<uint64_t, std::string> value;
+                        res.read(value);
+                        if (auto* v = std::get_if<std::decay_t<decltype(out)>>(
+                                &value))
+                        {
+                            out = *v;
+                            return true;
+                        }
+                    }
+                    catch (const sdbusplus::exception_t&)
+                    {}
+                    return false;
+                };
+
+                std::string name;
+                if (!readProp("Name", name) || !name.starts_with("HGX_CPU_"))
+                {
+                    continue;
+                }
+
+                uint64_t eid = 0;
+                uint64_t instance = 0;
+                if (!readProp("EID", eid) || !readProp("Instance", instance))
+                {
+                    log<level::ERR>(
+                        std::format("Entity Manager CPU device {} is missing "
+                                    "EID or Instance",
+                                    path)
+                            .c_str());
+                    continue;
+                }
+
+                PldmTarget target{
+                    .terminus = std::format("ProcessorModule_{}", instance),
+                    .eid = static_cast<int>(eid),
+                    .cpuIndex = static_cast<size_t>(instance),
+                };
+
+                if (!seenTargets.emplace(target.terminus, target.eid).second)
+                {
+                    log<level::ERR>(
+                        std::format("Entity Manager reports duplicate CPU "
+                                    "terminus '{}' with EID {}",
+                                    target.terminus, target.eid)
+                            .c_str());
+                    return false;
+                }
+
+                map[std::format("CPU_{}", instance)] = target;
+            }
+        }
+    }
+    catch (const sdbusplus::exception_t& e)
     {
         log<level::ERR>(
-            std::format("Failed to open PLDM static configuration: {}",
-                        configPath)
+            std::format("Failed to query Entity Manager for CPU PLDM "
+                        "termini: {}",
+                        e.what())
                 .c_str());
         return false;
-    }
-
-    json config = json::parse(configFile, nullptr, false);
-    if (config.is_discarded())
-    {
-        log<level::ERR>(
-            std::format("Failed to parse PLDM static configuration: {}",
-                        configPath)
-                .c_str());
-        return false;
-    }
-
-    constexpr auto terminiKey = "PLDMTermini";
-    if (!config.contains(terminiKey) || !config[terminiKey].is_array())
-    {
-        log<level::ERR>(
-            std::format("PLDM static configuration {} must contain array '{}'",
-                        configPath, terminiKey)
-                .c_str());
-        return false;
-    }
-
-    for (const auto& terminusInfo : config[terminiKey])
-    {
-        if (!terminusInfo.is_object())
-        {
-            log<level::ERR>(
-                std::format("PLDM static configuration {} contains an invalid "
-                            "PLDMTermini entry",
-                            configPath)
-                    .c_str());
-            return false;
-        }
-
-        if (terminusInfo.contains("Type") &&
-            terminusInfo.value("Type", "") != "PLDMTerminus")
-        {
-            continue;
-        }
-
-        if (!terminusInfo.contains("CpuIndex"))
-        {
-            continue;
-        }
-
-        if (!terminusInfo["CpuIndex"].is_number_integer() ||
-            terminusInfo["CpuIndex"].get<int>() < 0)
-        {
-            log<level::ERR>(std::format("PLDM static configuration {} has an "
-                                        "invalid CpuIndex",
-                                        configPath)
-                                .c_str());
-            return false;
-        }
-
-        if (!terminusInfo.contains("Instance") ||
-            !terminusInfo["Instance"].is_number_integer() ||
-            terminusInfo["Instance"].get<int>() < 0)
-        {
-            log<level::ERR>(std::format("PLDM static configuration {} has an "
-                                        "invalid Instance",
-                                        configPath)
-                                .c_str());
-            return false;
-        }
-
-        if (!terminusInfo.contains("TerminusName") ||
-            !terminusInfo["TerminusName"].is_string() ||
-            terminusInfo["TerminusName"].get<std::string>().empty())
-        {
-            log<level::ERR>(std::format("PLDM static configuration {} has an "
-                                        "invalid TerminusName",
-                                        configPath)
-                                .c_str());
-            return false;
-        }
-
-        if (!terminusInfo.contains("EID") ||
-            !terminusInfo["EID"].is_number_integer() ||
-            terminusInfo["EID"].get<int>() < 0)
-        {
-            log<level::ERR>(std::format("PLDM static configuration {} has an "
-                                        "invalid EID",
-                                        configPath)
-                                .c_str());
-            return false;
-        }
-
-        auto instanceNum = terminusInfo["Instance"].get<int>();
-        auto device = std::format("CPU_{}", instanceNum);
-        PldmTarget target{
-            .terminus = terminusInfo["TerminusName"].get<std::string>(),
-            .eid = terminusInfo["EID"].get<int>(),
-            .cpuIndex = terminusInfo["CpuIndex"].get<size_t>(),
-        };
-
-        if (!seenTargets.emplace(target.terminus, target.eid).second)
-        {
-            log<level::ERR>(
-                std::format("PLDM static configuration {} contains duplicate "
-                            "CPU target TerminusName '{}' with EID {}",
-                            configPath, target.terminus, target.eid)
-                    .c_str());
-            return false;
-        }
-
-        if (!map.emplace(device, target).second)
-        {
-            log<level::ERR>(
-                std::format("PLDM static configuration {} contains duplicate "
-                            "CPU device '{}' (Instance {})",
-                            configPath, device, instanceNum)
-                    .c_str());
-            return false;
-        }
     }
 
     if (map.empty())
     {
-        log<level::ERR>(
-            std::format("PLDM static configuration {} has no CPU mappings",
-                        configPath)
-                .c_str());
+        log<level::ERR>("Entity Manager published no CPU PLDM termini; "
+                        "cannot map a CPU to an MCTP EID");
         return false;
     }
 
@@ -1584,8 +1547,8 @@ void printUsage()
     printf("  -p <dump_path>     Final dump output directory\n");
     printf("  -i <dump_id>       Unique dump identifier\n");
     printf("  -t <temp_path>     Temporary working directory\n");
-    printf("  -d <device_type>   Target device from %s\n",
-           PLDM_STATIC_CONFIG_PATH);
+    printf("  -d <device_type>   Target device, e.g. CPU_0 (resolved from "
+           "Entity Manager)\n");
     printf("  -T <timeout_secs>  Payload reception timeout, per PCore in "
            "PCore mode (default: %d)\n",
            DEFAULT_TIMEOUT_SECONDS);
@@ -1788,7 +1751,7 @@ int main(int argc, char** argv)
 
     // Load targetDevice validation and PLDM terminus mapping from config
     std::unordered_map<std::string, PldmTarget> deviceToTerminusMap;
-    if (!loadDeviceToTerminusMap(PLDM_STATIC_CONFIG_PATH, deviceToTerminusMap))
+    if (!loadDeviceToTerminusMap(deviceToTerminusMap))
     {
         return exitUsage;
     }

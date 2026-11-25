@@ -54,10 +54,6 @@ constexpr auto pldmService = "xyz.openbmc_project.PLDM";
 /** @brief Subtree the effecter objects live under. */
 constexpr auto controlRoot = "/xyz/openbmc_project/control";
 
-/** @brief Static configuration mapping CPU instances to PLDM termini. */
-constexpr auto pldmStaticConfigPath =
-    "/usr/share/pldm/pldm_static_configuration.json";
-
 /** @brief AdditionalData key carrying the selector list. */
 constexpr auto pcoreIdsKey = "PCoreIds";
 
