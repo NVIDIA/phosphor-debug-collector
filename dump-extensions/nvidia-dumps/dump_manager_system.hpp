@@ -116,10 +116,10 @@ class Manager :
      */
     void createDumpFailed(int id)
     {
-        auto entry = entries[id].get();
-        if (entry != nullptr)
+        const auto entry = entries.find(id);
+        if (entry != entries.end() && entry->second)
         {
-            dynamic_cast<phosphor::dump::system::Entry*>(entries[id].get())
+            dynamic_cast<phosphor::dump::system::Entry*>(entry->second.get())
                 ->setFailedStatus();
         }
     }
