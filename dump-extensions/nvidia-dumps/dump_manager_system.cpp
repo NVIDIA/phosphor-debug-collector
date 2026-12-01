@@ -20,7 +20,7 @@
 #include "dump_utils.hpp"
 #include "oem_dump_utils.hpp"
 #ifdef PCORE_DUMP
-#include "pcore_dump.hpp"
+#include "cpu-diagnostic-dump/pcore_dump.hpp"
 #endif
 #include "xyz/openbmc_project/Common/error.hpp"
 #include "xyz/openbmc_project/Dump/Create/error.hpp"

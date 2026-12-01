@@ -69,17 +69,8 @@ struct EffecterTarget
     uint64_t maxId;
 };
 
-/** @brief Map a CPU device type to the terminus and EID that own it.
- *
- *  Reads the PLDMTermini array of the pldm static configuration and matches
- *  the CPU_<Instance> entry.
- *
- *  @param[in] configPath - Path to the pldm static configuration JSON.
- *  @param[in] deviceType - Device type as given in CreateDump, e.g. "CPU_0".
- *
- *  @return The terminus and its EID, or nullopt when the device is not
- *          configured.
- */
+/** @brief Map a CPU device type ("CPU_0") to the terminus and EID that own
+ *         it, from Entity Manager; nullopt when it is not a known CPU. */
 std::optional<TerminusTarget> terminusForDevice(const std::string& deviceType);
 
 /** @brief Resolve a CPU device type to its PCore dump effecter object.

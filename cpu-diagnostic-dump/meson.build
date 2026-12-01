@@ -17,9 +17,13 @@ endif
 executable(
     'cpu-diagnostic-dump',
     sources,
-    dependencies: [sdbusplus_dep, fmt_dep, nlohmann_json_dep],
-    # For dump-extensions/nvidia-dumps/pcore_selectors.hpp, shared with the
-    # dump manager so both ends parse the selector list the same way.
+    dependencies: [
+        sdbusplus_dep,
+        phosphor_logging_dep,
+        fmt_dep,
+        nlohmann_json_dep,
+    ],
+    # Repo root, for em_objects.hpp.
     include_directories: incdir,
     install: true,
 )

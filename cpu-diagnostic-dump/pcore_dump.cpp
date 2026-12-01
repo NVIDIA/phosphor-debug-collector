@@ -17,6 +17,8 @@
 
 #include "pcore_dump.hpp"
 
+#include "cpu_termini_em.hpp"
+
 #include <nlohmann/json.hpp>
 #include <phosphor-logging/lg2.hpp>
 #include <sdbusplus/bus.hpp>
@@ -65,98 +67,31 @@ std::optional<uint64_t> readBound(sdbusplus::bus_t& bus,
 
 std::optional<TerminusTarget> terminusForDevice(const std::string& deviceType)
 {
-    // The CPU package -> (terminus, EID) mapping is published by Entity
-    // Manager as one xyz.openbmc_project.Configuration.NvDevice object per
-    // CPU, carrying Name, EID and Instance. The PLDM effecters that package
-    // owns are named ProcessorModule_<Instance>_<suffix>.
-    constexpr auto nvDeviceInterface =
-        "xyz.openbmc_project.Configuration.NvDevice";
-    constexpr auto inventoryRoot = "/xyz/openbmc_project/inventory";
-    constexpr auto mapperService = "xyz.openbmc_project.ObjectMapper";
-    constexpr auto mapperPath = "/xyz/openbmc_project/object_mapper";
-    constexpr auto propertiesInterface = "org.freedesktop.DBus.Properties";
-
-    try
+    auto termini = cpu_termini::readCpuTermini();
+    auto it = termini.find(deviceType);
+    if (it == termini.end())
     {
-        auto bus = sdbusplus::bus::new_default();
-        auto method = bus.new_method_call(mapperService, mapperPath,
-                                          mapperService, "GetSubTree");
-        method.append(inventoryRoot);
-        method.append(0);
-        method.append(std::vector<std::string>{nvDeviceInterface});
-
-        auto reply = bus.call(method);
-        std::map<std::string, std::map<std::string, std::vector<std::string>>>
-            subtree;
-        reply.read(subtree);
-
-        for (const auto& [path, services] : subtree)
-        {
-            for (const auto& [service, interfaces] : services)
-            {
-                auto readProp = [&](const char* prop, auto& out) -> bool {
-                    try
-                    {
-                        auto get =
-                            bus.new_method_call(service.c_str(), path.c_str(),
-                                                propertiesInterface, "Get");
-                        get.append(nvDeviceInterface, prop);
-                        auto res = bus.call(get);
-                        std::variant<uint64_t, std::string> value;
-                        res.read(value);
-                        if (auto* v = std::get_if<std::decay_t<decltype(out)>>(
-                                &value))
-                        {
-                            out = *v;
-                            return true;
-                        }
-                    }
-                    catch (const sdbusplus::exception_t&)
-                    {}
-                    return false;
-                };
-
-                std::string name;
-                if (!readProp("Name", name) || !name.starts_with("HGX_CPU_"))
-                {
-                    continue;
-                }
-
-                uint64_t instance = 0;
-                if (!readProp("Instance", instance) ||
-                    deviceType != "CPU_" + std::to_string(instance))
-                {
-                    continue;
-                }
-
-                uint64_t eid = 0;
-                if (!readProp("EID", eid))
-                {
-                    lg2::warning(
-                        "PCoreDump: {DEVICE} has no EID in Entity Manager; "
-                        "resolving by terminus name alone",
-                        "DEVICE", deviceType);
-                    return TerminusTarget{
-                        .name = "ProcessorModule_" + std::to_string(instance),
-                        .eid = -1};
-                }
-
-                return TerminusTarget{
-                    .name = "ProcessorModule_" + std::to_string(instance),
-                    .eid = static_cast<int>(eid)};
-            }
-        }
-    }
-    catch (const sdbusplus::exception_t& e)
-    {
-        lg2::error("PCoreDump: Entity Manager query failed: {ERROR}", "ERROR",
-                   e.what());
+        lg2::error(
+            "PCoreDump: Entity Manager published no CPU device for {DEVICE}",
+            "DEVICE", deviceType);
         return std::nullopt;
     }
-
-    lg2::error("PCoreDump: Entity Manager published no CPU device for {DEVICE}",
-               "DEVICE", deviceType);
-    return std::nullopt;
+    if (it->second.sharedTerminus)
+    {
+        lg2::error("PCoreDump: {DEVICE} shares terminus {TERMINUS} with "
+                   "another CPU; its effecter cannot be told apart",
+                   "DEVICE", deviceType, "TERMINUS", it->second.terminus);
+        return std::nullopt;
+    }
+    // The collector only accepts CPUs with an EID; reject the rest here.
+    if (!it->second.eid)
+    {
+        lg2::error("PCoreDump: {DEVICE} has no EID in Entity Manager", "DEVICE",
+                   deviceType);
+        return std::nullopt;
+    }
+    return TerminusTarget{.name = it->second.terminus,
+                          .eid = static_cast<int>(*it->second.eid)};
 }
 
 std::optional<EffecterTarget> resolveEffecter(sdbusplus::bus_t& bus,

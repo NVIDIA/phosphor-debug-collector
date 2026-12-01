@@ -18,7 +18,8 @@
 #include "config.h"
 
 #include "../dump-extensions/nvidia-dumps/tar_compress_lock.hpp"
-#include "dump-extensions/nvidia-dumps/pcore_selectors.hpp"
+#include "cpu_termini_em.hpp"
+#include "pcore_selectors.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -46,6 +47,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <set>
 #include <thread>
@@ -130,6 +132,7 @@ struct PldmTarget
     std::string terminus;
     int eid = -1;
     size_t cpuIndex = 0;
+    bool sharedTerminus = false;
 };
 
 // Tool state
@@ -450,98 +453,22 @@ class TerminusLock
 
 bool loadDeviceToTerminusMap(std::unordered_map<std::string, PldmTarget>& map)
 {
-    constexpr auto nvDeviceInterface =
-        "xyz.openbmc_project.Configuration.NvDevice";
-    constexpr auto inventoryRoot = "/xyz/openbmc_project/inventory";
-
-    std::set<std::pair<std::string, int>> seenTargets;
-
-    try
+    for (const auto& [device, cpu] :
+         phosphor::dump::cpu_termini::readCpuTermini())
     {
-        sdbusplus::bus_t bus = sdbusplus::bus::new_default();
-        auto method = bus.new_method_call(MAPPER_SERVICE, MAPPER_PATH,
-                                          MAPPER_INTERFACE, "GetSubTree");
-        method.append(inventoryRoot);
-        method.append(0);
-        method.append(std::vector<std::string>{nvDeviceInterface});
-
-        auto reply = bus.call(method);
-        std::map<std::string, std::map<std::string, std::vector<std::string>>>
-            subtree;
-        reply.read(subtree);
-
-        for (const auto& [path, services] : subtree)
+        if (!cpu.eid)
         {
-            for (const auto& [service, interfaces] : services)
-            {
-                auto readProp = [&](const char* prop, auto& out) -> bool {
-                    try
-                    {
-                        auto get =
-                            bus.new_method_call(service.c_str(), path.c_str(),
-                                                PROPERTIES_INTERFACE, "Get");
-                        get.append(nvDeviceInterface, prop);
-                        auto res = bus.call(get);
-                        std::variant<uint64_t, std::string> value;
-                        res.read(value);
-                        if (auto* v = std::get_if<std::decay_t<decltype(out)>>(
-                                &value))
-                        {
-                            out = *v;
-                            return true;
-                        }
-                    }
-                    catch (const sdbusplus::exception_t&)
-                    {}
-                    return false;
-                };
-
-                std::string name;
-                if (!readProp("Name", name) || !name.starts_with("HGX_CPU_"))
-                {
-                    continue;
-                }
-
-                uint64_t eid = 0;
-                uint64_t instance = 0;
-                if (!readProp("EID", eid) || !readProp("Instance", instance))
-                {
-                    log<level::ERR>(
-                        std::format("Entity Manager CPU device {} is missing "
-                                    "EID or Instance",
-                                    path)
-                            .c_str());
-                    continue;
-                }
-
-                PldmTarget target{
-                    .terminus = std::format("ProcessorModule_{}", instance),
-                    .eid = static_cast<int>(eid),
-                    .cpuIndex = static_cast<size_t>(instance),
-                };
-
-                if (!seenTargets.emplace(target.terminus, target.eid).second)
-                {
-                    log<level::ERR>(
-                        std::format("Entity Manager reports duplicate CPU "
-                                    "terminus '{}' with EID {}",
-                                    target.terminus, target.eid)
-                            .c_str());
-                    return false;
-                }
-
-                map[std::format("CPU_{}", instance)] = target;
-            }
+            log<level::ERR>(
+                std::format("Entity Manager CPU device {} has no EID", device)
+                    .c_str());
+            continue;
         }
-    }
-    catch (const sdbusplus::exception_t& e)
-    {
-        log<level::ERR>(
-            std::format("Failed to query Entity Manager for CPU PLDM "
-                        "termini: {}",
-                        e.what())
-                .c_str());
-        return false;
+        map[device] = PldmTarget{
+            .terminus = cpu.terminus,
+            .eid = static_cast<int>(*cpu.eid),
+            .cpuIndex = cpu.cpuIndex,
+            .sharedTerminus = cpu.sharedTerminus,
+        };
     }
 
     if (map.empty())
@@ -1792,7 +1719,19 @@ int main(int argc, char** argv)
 #ifdef PCORE_DUMP
         if (pcoreMode)
         {
-            result = runPCoreMode(pldmTarget, eventDir, produced);
+            // PCore effecters are found by terminus name alone.
+            if (pldmTarget.sharedTerminus)
+            {
+                reportMsg(std::format(
+                    "{} shares terminus {} with another CPU; cannot pick "
+                    "its PCore dump effecter",
+                    targetDevice, pldmTerminus));
+                result = exitAllSelectorsFailed;
+            }
+            else
+            {
+                result = runPCoreMode(pldmTarget, eventDir, produced);
+            }
         }
         else
 #endif

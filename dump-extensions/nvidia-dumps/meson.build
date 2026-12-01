@@ -19,7 +19,7 @@ endif
 
 if get_option('pcore-dump').enabled()
     phosphor_dump_manager_sources += [
-        'dump-extensions/nvidia-dumps/pcore_dump.cpp',
+        'cpu-diagnostic-dump/pcore_dump.cpp',
     ]
 endif
 

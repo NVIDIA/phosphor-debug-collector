@@ -112,6 +112,19 @@ test(
     workdir: meson.current_source_dir(),
 )
 
+# cpu-diagnostic-dump's CPU -> PLDM terminus mapping (no D-Bus).
+test(
+    'cpu_termini_test',
+    executable(
+        'cpu_termini_test',
+        'cpu_termini_test.cpp',
+        include_directories: ['.', '../'],
+        implicit_include_directories: false,
+        dependencies: [gtest_dep, gmock_dep],
+    ),
+    workdir: meson.current_source_dir(),
+)
+
 # The hmc-dump-server pieces that need neither D-Bus nor the HMC mailbox.
 test(
     'hmc_dump_server_test',

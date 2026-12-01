@@ -20,7 +20,7 @@
 // cpu-diagnostic-dump consumes on the other side of the fork, so the two ends
 // are tested through the same header they both include.
 
-#include "dump-extensions/nvidia-dumps/pcore_selectors.hpp"
+#include "cpu-diagnostic-dump/pcore_selectors.hpp"
 
 #include <gtest/gtest.h>
 
