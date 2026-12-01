@@ -62,6 +62,7 @@ enum class DiagnosticType
     NVLinkManagementNIC,
     GPU_SXM,
     NetIR,
+    STEL,
     GPUDeviceDiagnostics,
     RetLTSSM,
     RetRegister,
@@ -85,6 +86,7 @@ const std::unordered_map<std::string, DiagnosticType> diagnosticTypeMap = {
     {"Net_NVLinkManagementNIC", DiagnosticType::NVLinkManagementNIC},
     {"Net_GPU_SXM", DiagnosticType::GPU_SXM},
     {"NetIR", DiagnosticType::NetIR},
+    {"STEL", DiagnosticType::STEL},
     {"GPUDeviceDiagnostics", DiagnosticType::GPUDeviceDiagnostics},
     {"RetLTSSM", DiagnosticType::RetLTSSM},
     {"RetRegister", DiagnosticType::RetRegister},
@@ -877,6 +879,11 @@ uint32_t Manager::captureDump(phosphor::dump::DumpCreateParams params,
                     nsmDump(id, dumpPath, NSM_DUMP_TEMP_PATH, deviceType,
                             "Network");
                 }
+                break;
+            case DiagnosticType::STEL:
+                executeDumpCommand(
+                    STEL_DUMP_BIN_PATH, id, dumpPath, {},
+                    "System dump: failed to execute the STEL export tool");
                 break;
             case DiagnosticType::GPUDeviceDiagnostics:
                 if (deviceType.empty())
