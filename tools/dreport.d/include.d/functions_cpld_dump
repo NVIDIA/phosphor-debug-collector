@@ -26,9 +26,12 @@ function take_cpld_dump_internal()
     for ((row=0; row<=240; row+=16)); do
         printf "0x%02x:  " $row
         for ((col=0; col<16; col++)); do
-            hex_offset=$(printf "%02x" $((row + col)))
+            printf -v hex_offset "%02x" $((row + col))
             raw_output=$(i2ctransfer -f -y "$CPLD_I2C_BUS" w2@0x31 0x25 "0x$hex_offset" r1 2>/dev/null)
-            byte=$(echo "$raw_output" | awk 'match($0, /0x[0-9a-fA-F]{2}/) {print substr($0, RSTART+2, 2)}')
+            byte=""
+            if [[ $raw_output =~ 0x([0-9a-fA-F]{2}) ]]; then
+                byte=${BASH_REMATCH[1]}
+            fi
             if [[ $byte =~ ^[0-9a-fA-F]{2}$ ]]; then
                 printf "%02x " "0x$byte"
             else
