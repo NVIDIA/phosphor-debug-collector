@@ -41,7 +41,6 @@ constexpr auto MCTP_VDM_UTIL = "/usr/bin/mctp-vdm-util";
 // OCP-Recovery sweep tooling (CMS/OOBHUB); runs when OCPRecovery records exist.
 constexpr auto OCP_RECOVERY_TOOL = "/usr/bin/ocp-recovery-tool";
 constexpr auto I2C_TRANSFER = "i2ctransfer";
-constexpr auto CMS_LOG_FILE = "/var/cms2_log.bin";
 constexpr auto OCP_RECOVERY_IFACE =
     "xyz.openbmc_project.Configuration.OCPRecovery";
 // IROT/VROT collector; runs when /usr/bin/rot_dump is installed.
@@ -209,21 +208,16 @@ int main(int argc, char** argv)
 
             // selftest (HMC-only): archive log on success, touch placeholder on
             // failure.
-            const std::string selftestTmp =
-                std::format("/tmp/{}_rot_selftest.log", tgt.name);
             const std::string selftestDest = outBase + "_rot_selftest.log";
             if (runExternal(
                     std::format("{} -c selftest 8 0 0 0 -t {} >> {} 2>&1",
-                                MCTP_VDM_UTIL, eid, selftestTmp)) == 0)
+                                MCTP_VDM_UTIL, eid, selftestDest)) == 0)
             {
-                runExternal(
-                    std::format("mv -f {} {}", selftestTmp, selftestDest));
                 anyOk = true;
             }
             else
             {
-                runExternal("rm -f " + selftestTmp);
-                runExternal("touch " + selftestDest);
+                runExternal(": > " + selftestDest);
                 report(reportFile,
                        "An error occurred while running selftest for EID " +
                            eid);
@@ -270,7 +264,7 @@ int main(int argc, char** argv)
             continue;
         }
 
-        const std::string devLog = std::format("/tmp/{}.log", devName);
+        const std::string devLog = std::format("{}/{}.log", stage, devName);
 
         // GetDeviceStatus
         std::string header =
@@ -312,18 +306,20 @@ int main(int argc, char** argv)
             report(reportFile, err);
         }
 
-        // GetCMSLogs writes binary output to CMS_LOG_FILE.
-        runExternal("rm -f " + std::string(CMS_LOG_FILE));
+        const std::string cmsDest =
+            std::format("{}/{}_CMS.bin", stage, devName);
         header = std::format("ocp-recovery-tool GetCMSLogs for {} on usb port "
                              "{} and i2c address {}",
                              devName, usbPort, i2cAddr);
         echoLog(devLog, header);
         std::string cmsCmd =
             !usbPort.empty()
-                ? std::format("{} GetCMSLogs -p {} -s {} -w 2 >> {} 2>&1",
-                              OCP_RECOVERY_TOOL, usbPort, i2cAddr, devLog)
-                : std::format("{} GetCMSLogs -b {} -s {} -w 2 >> {} 2>&1",
-                              OCP_RECOVERY_TOOL, i2cBusDirect, i2cAddr, devLog);
+                ? std::format("{} GetCMSLogs -p {} -s {} -w 2 -o {} >> {} 2>&1",
+                              OCP_RECOVERY_TOOL, usbPort, i2cAddr, cmsDest,
+                              devLog)
+                : std::format("{} GetCMSLogs -b {} -s {} -w 2 -o {} >> {} 2>&1",
+                              OCP_RECOVERY_TOOL, i2cBusDirect, i2cAddr, cmsDest,
+                              devLog);
         if (runExternal(cmsCmd) != 0)
         {
             const std::string err =
@@ -333,8 +329,6 @@ int main(int argc, char** argv)
         }
 
         // OOBHUB: resolve i2c bus (from USBPort or I2CBus), then i2ctransfer.
-        const std::string cmsDest =
-            std::format("{}/{}_CMS.bin", stage, devName);
         const std::string oobhubDest =
             std::format("{}/{}_OOBHUB.bin", stage, devName);
         std::string i2cBus = i2cBusDirect;
@@ -359,33 +353,22 @@ int main(int argc, char** argv)
                 "OOBHUB logs for {} on usb port {} and i2c address {}", devName,
                 usbPort, i2cAddr);
             echoLog(devLog, header);
-            const std::string oobhubTmp = "/tmp/oobhub_logs.bin";
-            if (runExternal(
-                    std::format("{} -y {} w1@{} 0x2c r256 >> {} 2>&1",
-                                I2C_TRANSFER, i2cBus, i2cAddr, oobhubTmp)) == 0)
-            {
-                runExternal(std::format("mv -f {} {}", oobhubTmp, oobhubDest));
-            }
-            else
+            if (runExternal(std::format("{} -y {} w1@{} 0x2c r256 >> {} 2>&1",
+                                        I2C_TRANSFER, i2cBus, i2cAddr,
+                                        oobhubDest)) != 0)
             {
                 const std::string err = std::format(
                     "i2ctransfer for OOBHUB logs failed for {} on i2c bus {}",
                     devName, i2cBus);
                 echoLog(devLog, err);
                 report(reportFile, err);
-                runExternal("touch " + oobhubDest);
+                runExternal(": > " + oobhubDest);
             }
         }
 
-        // Move per-device log and CMS binary to staging dir.
-        runExternal(std::format("mv -f {} {}/", devLog, stage));
         namespace fs = std::filesystem;
         std::error_code ec;
-        if (fs::exists(CMS_LOG_FILE, ec) && !ec)
-        {
-            runExternal(std::format("mv -f {} {}", CMS_LOG_FILE, cmsDest));
-        }
-        else
+        if (!fs::exists(cmsDest, ec) || ec)
         {
             report(reportFile,
                    "ocp-recovery-tool GetCMSLogs produced no output for " +

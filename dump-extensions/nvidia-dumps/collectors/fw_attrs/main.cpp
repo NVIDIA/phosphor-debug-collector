@@ -15,9 +15,9 @@
  * limitations under the License.
  */
 
-// nv-collector-fw-attrs - runs hw_checkout.sh firmware and copies out the
-// checker log. HMC keeps hmc_checker.log as-is; BMC relabels HMC->BMC and
-// copies it as bmc_checker.log.
+// nv-collector-fw-attrs - runs hw_checkout.sh firmware with the checker log in
+// the stage dir. HMC keeps hmc_checker.log as-is; BMC relabels HMC->BMC in
+// bmc_checker.log.
 
 #include "collectors/common/collector_helpers.hpp"
 #include "collectors/common/collector_main.hpp"
@@ -33,9 +33,6 @@
 namespace
 {
 constexpr auto HW_CHECKOUT_SH = "/usr/bin/hw_checkout.sh";
-constexpr auto HW_CHECKOUT_JSON = "/tmp/hw_checkout_output.json";
-// Shared log hmc_checker.sh appends to; cleared before each run
-constexpr auto HMC_CHECKER_LOG = "/tmp/hmc_checker.log";
 } // namespace
 
 int main(int argc, char** argv)
@@ -72,27 +69,11 @@ int main(int argc, char** argv)
     // The name the HAT Robot suite and the legacy wrappers both expect.
     std::string jsonResults = stage + "/hw_checkout_output.json";
 
-    // Clear stale JSON so a failed run stages nothing, not last run's.
-    const int rmRc = runExternal(std::format("rm -f {}", HW_CHECKOUT_JSON));
-    if (rmRc != 0)
-    {
-        lg2::warning("Failed to clear {FILE} (rc={RC}); a stale result from an "
-                     "earlier dump may be staged",
-                     "FILE", HW_CHECKOUT_JSON, "RC", rmRc);
-    }
-
-    // Start with an empty checker log so the archive holds only this run.
-    const int logRc = runExternal(std::format(": > {}", HMC_CHECKER_LOG));
-    if (logRc != 0)
-    {
-        lg2::warning("Failed to clear {FILE} (rc={RC})", "FILE",
-                     HMC_CHECKER_LOG, "RC", logRc);
-    }
-
     // Exit code is not checked: not interpretable uniformly across platforms.
     // Verdicts are in the output.
-    runExternal(
-        std::format("{} {} > {} 2>&1", HW_CHECKOUT_SH, subsystems, consoleLog));
+    runExternal(std::format("HAT_LOG_FILE={} HAT_JSON_OUT={} {} {} > {} 2>&1",
+                            checkerLog, jsonResults, HW_CHECKOUT_SH, subsystems,
+                            consoleLog));
     if (!hmc)
     {
         // BMC relabel: console.log header and the checker log's "HMC UTC Time".
@@ -100,20 +81,9 @@ int main(int argc, char** argv)
             std::format("sed -i 's/## HMC Firmware Attributes ##/"
                         "## BMC Firmware Attributes ##/g' {} 2>/dev/null",
                         consoleLog));
-        runExternal("sed -i 's/HMC UTC Time/BMC UTC Time/g' "
-                    "/tmp/hmc_checker.log 2>/dev/null");
-    }
-    runExternal(
-        std::format("cp /tmp/hmc_checker.log {} 2>/dev/null", checkerLog));
-    // Stage the JSON as the legacy wrappers do. `test ! -e` keeps "platform
-    // writes no JSON" distinct from a copy that actually failed.
-    const int jsonRc =
-        runExternal(std::format("test ! -e {} || cp {} {}", HW_CHECKOUT_JSON,
-                                HW_CHECKOUT_JSON, jsonResults));
-    if (jsonRc != 0)
-    {
-        lg2::warning("Failed to stage {FILE} (rc={RC})", "FILE",
-                     HW_CHECKOUT_JSON, "RC", jsonRc);
+        runExternal(
+            std::format("sed -i 's/HMC UTC Time/BMC UTC Time/g' {} 2>/dev/null",
+                        checkerLog));
     }
 
     // Always deliver the archive; only a packaging failure is fatal.
