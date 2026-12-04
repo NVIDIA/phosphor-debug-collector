@@ -331,6 +331,18 @@ conf_data.set(
     description: 'Rotate dump when total size of dumps exceed the quota',
 )
 
+conf_data.set('FDR_EXPORT_QUOTA', get_option('fdr-export-quota').enabled())
+if get_option('fdr-export-quota').enabled()
+    assert(
+        get_option('fdr-dump-extension').enabled() and
+            get_option('FDR_DUMP_TOTAL_SIZE') >= 12 and
+            get_option('FDR_DUMP_TOTAL_SIZE') <= 1073741824 and
+            get_option('FDR_DUMP_MIN_SPACE_REQD') >= 0 and
+            get_option('FDR_DUMP_MIN_SPACE_REQD') <= 1073741824,
+        'FDR export quota requires FDR support, a positive budget and a nonnegative reserve',
+    )
+endif
+
 # Add nsm-dump-tool configuration values to main config.h
 conf_data.set10(
     'NSM_DISAMBIGUATE_NET_ADAPTER_LEAVES',

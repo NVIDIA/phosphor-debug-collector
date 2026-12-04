@@ -54,6 +54,18 @@ using namespace phosphor::logging;
 
 // Single-flight progress key — all code paths use this constant.
 static constexpr auto fdrProgressKey = "FDR";
+static const std::regex archiveRe("^obmcdump_([0-9]+)_([0-9]+)\\.tar$");
+
+#ifdef FDR_EXPORT_QUOTA
+static constexpr auto archiveWatchEvents = IN_CLOSE_WRITE | IN_MOVED_TO;
+
+static bool isFinishedArchive(const fs::path& path)
+{
+    return std::regex_match(path.filename().string(), archiveRe);
+}
+#else
+static constexpr auto archiveWatchEvents = IN_CLOSE_WRITE;
+#endif
 
 void Manager::limitDumpEntries()
 {
@@ -245,6 +257,15 @@ uint32_t fdrDump(phosphor::dump::DumpCreateParams params)
         arg_v.push_back(const_cast<char*>(extended_source.c_str()));
     }
 
+#ifdef FDR_EXPORT_QUOTA
+    const auto budget = std::to_string(uint64_t{FDR_DUMP_TOTAL_SIZE} * 1024);
+    const auto reserve =
+        std::to_string(uint64_t{FDR_DUMP_MIN_SPACE_REQD} * 1024);
+    arg_v.push_back(const_cast<char*>("-q"));
+    arg_v.push_back(const_cast<char*>(budget.c_str()));
+    arg_v.push_back(const_cast<char*>("-r"));
+    arg_v.push_back(const_cast<char*>(reserve.c_str()));
+#endif
     arg_v.push_back(nullptr);
 
     execv(arg_v[0], &arg_v[0]);
@@ -712,8 +733,6 @@ uint32_t Manager::triggerFDRDumpScript(phosphor::dump::DumpCreateParams params)
                         {
                             // Match only the expected archive filename:
                             // obmcdump_<entryId>_<timestamp>.tar
-                            static std::regex archiveRe(
-                                "^obmcdump_([0-9]+)_([0-9]+)\\.tar$");
                             if (fs::exists(scanPath))
                             {
                                 for (const auto& p :
@@ -762,6 +781,10 @@ uint32_t Manager::triggerFDRDumpScript(phosphor::dump::DumpCreateParams params)
 
                         if (archiveFound)
                         {
+#ifdef FDR_EXPORT_QUOTA
+                            // Child exit can win the race against IN_MOVED_TO.
+                            removeWatch(scanPath);
+#endif
                             log<level::INFO>(
                                 fmt::format(
                                     "FDR dump: Completed (filesystem scan) pid={}",
@@ -979,8 +1002,15 @@ void Manager::watchCallback(const UserMap& fileInfo)
     {
         // For any new dump file create dump entry object
         // and associated inotify watch.
-        if (IN_CLOSE_WRITE == i.second)
+        if ((archiveWatchEvents & i.second) != 0)
         {
+#ifdef FDR_EXPORT_QUOTA
+            // The helper closes its partial file before publishing by rename.
+            if (!isFinishedArchive(i.first))
+            {
+                continue;
+            }
+#endif
             if (!std::filesystem::is_directory(i.first))
             {
                 // Don't require filename to be passed, as the path
@@ -998,7 +1028,7 @@ void Manager::watchCallback(const UserMap& fileInfo)
         else if ((IN_CREATE == i.second) && fs::is_directory(i.first))
         {
             auto watchObj = std::make_unique<Watch>(
-                eventLoop, IN_NONBLOCK, IN_CLOSE_WRITE, EPOLLIN, i.first,
+                eventLoop, IN_NONBLOCK, archiveWatchEvents, EPOLLIN, i.first,
                 std::bind(
                     std::mem_fn(&phosphor::dump::FDR::Manager::watchCallback),
                     this, std::placeholders::_1));
@@ -1034,7 +1064,16 @@ void Manager::restore()
         {
             lastEntryId =
                 std::max(lastEntryId, static_cast<uint32_t>(std::stoul(idStr)));
+#ifdef FDR_EXPORT_QUOTA
+            auto fileIt = std::find_if(
+                fs::directory_iterator(p.path()), fs::directory_iterator{},
+                [](const auto& entry) {
+                    return isFinishedArchive(entry.path()) &&
+                           entry.is_regular_file();
+                });
+#else
             auto fileIt = fs::directory_iterator(p.path());
+#endif
             // Create dump entry d-bus object.
             if (fileIt != fs::end(fileIt))
             {

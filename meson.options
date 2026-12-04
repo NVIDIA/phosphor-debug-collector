@@ -518,6 +518,13 @@ option(
 )
 
 option(
+    'fdr-export-quota',
+    type: 'feature',
+    value: 'disabled',
+    description: 'Pass the export budget and filesystem reserve to fdr_dump.sh',
+)
+
+option(
     'fdr-dump-timeout-seconds',
     type: 'integer',
     value: 2700,
