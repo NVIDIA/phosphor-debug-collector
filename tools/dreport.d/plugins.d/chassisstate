@@ -7,9 +7,8 @@
 # shellcheck source=tools/dreport.d/include.d/functions
 . "$DREPORT_INCLUDE"/functions
 
-services=$(busctl list | awk '{print $1}' | grep -E "xyz.openbmc_project.State.Chassis([0-9]*)?$")
+services=$(busctl list | awk '{print $1}' | grep -E '^xyz\.openbmc_project\.State\.Chassis[0-9]*$')
 for service in ${services}; do
-    objpath=$(busctl tree --list "$service"  | tail -n 1)
     index=$(echo "$service" | grep -o '[0-9]*$')
     if [ -z "$index" ]; then
         file_name="chassis-state.log"
@@ -18,6 +17,23 @@ for service in ${services}; do
         file_name="chassis${index}-state.log"
         desc="Chassis${index} State"
     fi
+
+    # Service aliases can share a connection exposing multiple state objects.
+    # Match the instance and interface; the unnumbered alias uses instance 0.
+    objpath=""
+    for candidate in $(busctl tree --list "$service"); do
+        if [ "${candidate##*/}" = "chassis${index:-0}" ] &&
+            busctl get-property "$service" "$candidate" \
+                xyz.openbmc_project.State.Chassis CurrentPowerState >/dev/null 2>&1; then
+            objpath="$candidate"
+            break
+        fi
+    done
+    if [ -z "$objpath" ]; then
+        log_error "Failed to find Chassis state object for $service"
+        continue
+    fi
+
     command="busctl get-property ${service} ${objpath} \
               xyz.openbmc_project.State.Chassis CurrentPowerState"
     add_cmd_output "$command" "$file_name" "$desc"
