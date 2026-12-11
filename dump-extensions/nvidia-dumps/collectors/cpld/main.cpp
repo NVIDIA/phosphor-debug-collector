@@ -387,7 +387,7 @@ int main(int argc, char** argv)
         std::string outPath = std::format("{}/{}", stage, outName);
         std::string rawPath = outPath + ".rawhex";
 
-        // i2ctransfer -y <Bus> w<WCNT>@<SlaveAddr> <RegAddr> <Page> r<Size>;
+        // i2ctransfer -f -y <Bus> w<WCNT>@<SlaveAddr> <RegAddr> <Page> r<Size>;
         // capture ASCII-hex stdout, then convert to raw binary via
         // hexFileToBinary.
         std::string wcnt = "1";
@@ -402,9 +402,10 @@ int main(int argc, char** argv)
             }
         }
         std::string size = page.size ? std::to_string(*page.size) : "1";
+        // -f: a kernel driver owns the CPLD address on switch platforms.
         // Single-quote the daemon-derived output path (defense-in-depth).
         std::string cmd =
-            std::format("{} -y {} w{}@{}{} r{} > '{}' 2>&1", I2CTRANSFER,
+            std::format("{} -f -y {} w{}@{}{} r{} > '{}' 2>&1", I2CTRANSFER,
                         page.bus, wcnt, page.slaveAddr, regBlob, size, rawPath);
         if (runExternal(cmd) != 0)
         {
